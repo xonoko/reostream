@@ -187,32 +187,7 @@ func (s *Server) identFor(ctx context.Context, cam Camera) camIdent {
 	// already woke it for: its charge, and whether it is charging, which
 	// is how a charger that is not doing anything gets noticed.
 	if cam.UID != "" {
-		// Just woken, the Argus answers this one 400 (busy) at first and
-		// the real report a second or two later, so ask twice.
-		var doc []byte
-		var status int16
-		var err error
-		for try := 0; try < 3; try++ {
-			if try > 0 {
-				time.Sleep(1500 * time.Millisecond)
-			}
-			rctx, rcancel := context.WithTimeout(ctx, readTimeout)
-			doc, status, err = baichuan.ReadConfig(rctx, conn, baichuan.MsgIDBatteryInfoGet)
-			rcancel()
-			if err != nil || status == 200 {
-				break
-			}
-		}
-		if err == nil && status == 200 {
-			if v, ok := fieldValue(doc, "BatteryInfo/batteryPercent"); ok {
-				if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
-					id.Battery, id.HasBattery = n, true
-				}
-			}
-			if v, ok := fieldValue(doc, "BatteryInfo/chargeStatus"); ok {
-				id.Charging = strings.EqualFold(strings.TrimSpace(v), "charging")
-			}
-		}
+		id.Battery, id.Charging, id.HasBattery = sessionBattery(ctx, conn)
 	}
 	id.HasSD = id.Support != nil && (id.Support.Support.DiskNum > 0 || id.Support.Support.Record > 0)
 	// A TrackMix PoE (v3.0.0.5428) with a card in it says diskNum 0 and
@@ -249,6 +224,46 @@ func (s *Server) identFor(ctx context.Context, cam Camera) camIdent {
 	identCache[key] = id
 	identMu.Unlock()
 	return id
+}
+
+// sessionBattery reads a battery camera's own battery report (253) on conn:
+// its charge, and whether it is charging. ok is false when it gave none.
+func sessionBattery(ctx context.Context, conn *baichuan.Conn) (percent int, charging, ok bool) {
+	// Just woken, the Argus answers this one 400 (busy) at first and the
+	// real report a second or two later, so ask up to three times.
+	var doc []byte
+	var status int16
+	var err error
+	for try := 0; try < 3; try++ {
+		if try > 0 {
+			select {
+			case <-ctx.Done():
+				return 0, false, false
+			case <-time.After(1500 * time.Millisecond):
+			}
+		}
+		rctx, rcancel := context.WithTimeout(ctx, readTimeout)
+		doc, status, err = baichuan.ReadConfig(rctx, conn, baichuan.MsgIDBatteryInfoGet)
+		rcancel()
+		if err != nil || status == 200 {
+			break
+		}
+	}
+	if err != nil || status != 200 {
+		return 0, false, false
+	}
+	v, found := fieldValue(doc, "BatteryInfo/batteryPercent")
+	if !found {
+		return 0, false, false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil {
+		return 0, false, false
+	}
+	if v, found := fieldValue(doc, "BatteryInfo/chargeStatus"); found {
+		charging = strings.EqualFold(strings.TrimSpace(v), "charging")
+	}
+	return n, charging, true
 }
 
 // identCached is what identFor last read for cam, however long ago, or a

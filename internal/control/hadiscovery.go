@@ -385,22 +385,22 @@ func (s *Server) startDiscovery(ctx context.Context, mq *mqtt.Client, ev config.
 	log.Printf("control: announcing %d entities to home assistant", len(msgs))
 }
 
-// publishBatteries publishes each battery camera's level, retained, when it
-// changes. The level comes from the same cache the status page reads, which
-// asks the camera with a UDP search that does not wake it; the first ask
-// answers -1 and fills in behind, so the loop starts quickly and then
-// settles to the cache's own pace.
+// publishBatteries publishes each battery camera's level, retained, at each
+// new reading, so a subscriber can tell a current level from an old one by
+// when it arrived. The level comes from the same cache the status page reads
+// (see batteryLevel); the first ask answers -1 and fills in behind, so the
+// loop starts quickly and then settles to the cache's own pace.
 func (s *Server) publishBatteries(ctx context.Context, mq *mqtt.Client, prefix string, cams []config.Camera) {
-	last := map[string]int{}
+	last := map[string]time.Time{}
 	wait := 5 * time.Second
 	for {
 		for _, c := range cams {
-			lvl := s.batteries.level(c.Name, c.Address)
-			if was, ok := last[c.Name]; lvl < 0 || (ok && was == lvl) {
+			lvl, got := s.batteryLevel(c.Name, c.Address, c.AlwaysOn)
+			if lvl < 0 || got.Equal(last[c.Name]) {
 				continue
 			}
 			if mq.Publish(prefix+"/"+c.Name+"/battery", []byte(strconv.Itoa(lvl)), 0, true) == nil {
-				last[c.Name] = lvl
+				last[c.Name] = got
 			}
 		}
 		select {

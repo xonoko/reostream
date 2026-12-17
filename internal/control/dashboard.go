@@ -140,6 +140,7 @@ func (s *Server) statusCards(urls RecorderURLs) []statusCard {
 	sort.SliceStable(groups, func(i, j int) bool { return rank[groups[i].Camera] < rank[groups[j].Camera] })
 
 	codecs := s.codecsByCamera()
+	alwaysOn := s.alwaysOnCameras()
 	out := make([]statusCard, 0, len(groups))
 	for _, g := range groups {
 		card := statusCard{Camera: g.Camera, Address: address[g.Camera], Tile: g.Tile}
@@ -147,7 +148,7 @@ func (s *Server) statusCards(urls RecorderURLs) []statusCard {
 			card.Tile.Caption = tileCaption(battery[g.Camera], codecs[g.Camera])
 		}
 		if card.Tile.Battery {
-			card.Tile.Level = s.batteries.level(g.Camera, address[g.Camera])
+			card.Tile.Level, _ = s.batteryLevel(g.Camera, address[g.Camera], alwaysOn[g.Camera])
 		}
 		for _, r := range g.Rows {
 			_, stream, _ := strings.Cut(r.Name, "/")
