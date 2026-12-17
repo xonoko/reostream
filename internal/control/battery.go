@@ -12,6 +12,9 @@ import (
 // batteryEvery is how often a battery camera is asked for its level.
 const batteryEvery = 2 * time.Minute
 
+// batteryPoll is how often the published levels look for a new reading.
+const batteryPoll = 10 * time.Second
+
 // How long one ask may take: a UDP search is answered in well under a second
 // even asleep; a session with an awake camera has to log in first.
 const (

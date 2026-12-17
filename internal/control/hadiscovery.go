@@ -388,11 +388,11 @@ func (s *Server) startDiscovery(ctx context.Context, mq *mqtt.Client, ev config.
 // publishBatteries publishes each battery camera's level, retained, at each
 // new reading, so a subscriber can tell a current level from an old one by
 // when it arrived. The level comes from the same cache the status page reads
-// (see batteryLevel); the first ask answers -1 and fills in behind, so the
-// loop starts quickly and then settles to the cache's own pace.
+// (see batteryLevel), which asks the camera every batteryEvery in the
+// background; the loop looks every batteryPoll, so each reading goes out
+// within that of arriving.
 func (s *Server) publishBatteries(ctx context.Context, mq *mqtt.Client, prefix string, cams []config.Camera) {
 	last := map[string]time.Time{}
-	wait := 5 * time.Second
 	for {
 		for _, c := range cams {
 			lvl, got := s.batteryLevel(c.Name, c.Address, c.AlwaysOn)
@@ -406,8 +406,7 @@ func (s *Server) publishBatteries(ctx context.Context, mq *mqtt.Client, prefix s
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-time.After(batteryPoll):
 		}
-		wait = batteryEvery
 	}
 }
